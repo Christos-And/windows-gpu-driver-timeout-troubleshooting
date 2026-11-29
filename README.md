@@ -1,22 +1,35 @@
 # Windows 11 – AMD GPU Driver Timeout Investigation
 
+![Platform](https://img.shields.io/badge/Platform-Windows%2011-blue)
+![GPU](https://img.shields.io/badge/GPU-Radeon%20RX%207800%20XT-red)
+![Status](https://img.shields.io/badge/Status-Investigation%20In%20Progress-orange)
+
 ## Project Overview
 
-A real-world technical troubleshooting project investigating intermittent AMD Radeon GPU driver timeouts on a Windows 11 workstation.
+A real-world IT troubleshooting project investigating intermittent AMD Radeon GPU driver timeouts on a Windows 11 workstation.
 
-The investigation uses kernel crash dump analysis, Windows diagnostic utilities, PowerShell, hardware monitoring and controlled configuration testing to identify the underlying cause without unnecessary system modifications.
+The investigation combines kernel crash dump analysis, Windows diagnostic utilities, PowerShell, hardware monitoring and controlled configuration testing.
 
-**Project status:** Investigation in progress  
-**Incident date:** 28 November 2026  
-**Incident ID:** INC-001
+The objective is to identify the underlying cause while avoiding unnecessary system modifications and maintaining workstation stability.
+
+| Incident Information | Details |
+|---|---|
+| Incident ID | INC-001 |
+| Incident Date | 28 November 2026 |
+| Error | LiveKernelEvent 141 |
+| Affected Subsystem | AMD Radeon Graphics |
+| Investigation Status | In Progress |
+| Root Cause | Not yet confirmed |
+| Last Updated | 29 November 2026 |
 
 ## System Specifications
 
 | Component | Specification |
 |---|---|
 | Operating System | Windows 11 |
+| OS Build | 26200 |
 | CPU | AMD Ryzen 7 9700X |
-| GPU | AMD Radeon RX 7800 XT |
+| Dedicated GPU | AMD Radeon RX 7800 XT |
 | Integrated GPU | AMD Radeon Graphics |
 | Motherboard | MSI MAG B650 Tomahawk |
 | RAM | 32 GB DDR5-6000 |
@@ -32,6 +45,8 @@ Windows recovered without a complete system crash.
 
 The workstation had previously experienced intermittent graphics-related issues during monitor sleep and wake transitions.
 
+The application launch was treated as a possible trigger rather than an established root cause.
+
 ## 2. Diagnostic Tools
 
 - Windows Reliability Monitor
@@ -46,22 +61,43 @@ The workstation had previously experienced intermittent graphics-related issues 
 
 ## 3. Initial Investigation
 
-Windows Reliability Monitor identified the following event:
+### Windows Reliability Monitor
+
+Reliability Monitor identified the following hardware-related event:
 
 | Parameter | Result |
 |---|---|
 | Problem Event Name | LiveKernelEvent |
 | Error Code | 141 |
 | Category | Hardware Error |
-| Dump Type | Live Kernel Dump |
 | Incident Time | 23:30 |
 | Crash Dump | WATCHDOG-20261128-2330.dmp |
 
-Event Viewer was also examined for related display driver errors, hardware errors and resource exhaustion events.
+![Reliability Monitor](screenshots/01-reliability-monitor.png)
 
-No relevant errors were visible in the inspected System log interval.
+*Figure 1 — LiveKernelEvent 141 recorded by Windows Reliability Monitor.*
+
+### Windows Event Viewer
+
+The Windows System event log was inspected for relevant display driver errors, hardware errors and resource exhaustion events.
+
+No related critical errors or warnings were visible in the inspected interval.
+
+[View Event Viewer evidence](screenshots/02-event-viewer.png)
+
+### Crash Dump Identification
+
+The corresponding live kernel dump was located in:
+
+```text
+C:\Windows\LiveKernelReports\WATCHDOG
+```
+
+[View crash dump identification](screenshots/03-watchdog-dump.png)
 
 ## 4. Kernel Crash Dump Analysis
+
+### WinDbg Installation
 
 Microsoft WinDbg was installed using Windows Package Manager:
 
@@ -69,13 +105,13 @@ Microsoft WinDbg was installed using Windows Package Manager:
 winget install Microsoft.WinDbg
 ```
 
-The crash dump was located in:
+[View successful installation](screenshots/04-windbg-installation.png)
 
-```text
-C:\Windows\LiveKernelReports\WATCHDOG
-```
+The WATCHDOG dump was opened in WinDbg.
 
-The following WinDbg command was executed:
+[View loaded kernel dump](screenshots/05-windbg-dump-loaded.png)
+
+### Diagnostic Command
 
 ```text
 !analyze -v
@@ -91,43 +127,65 @@ The following WinDbg command was executed:
 | Image Name | amdkmdag.sys |
 | Failure Bucket | LKD_0x141_IMAGE_amdkmdag.sys |
 
+![WinDbg Analysis](screenshots/06-windbg-analysis.png)
+
+*Figure 2 — Kernel crash dump analysis identifying the AMD graphics driver.*
+
 Relevant graphics scheduler functions included:
 
 - VidSchiCheckHwProgress
 - VidSchiResetEngines
 - VidSchiResetHwEngine
 
-The analysis identified the AMD kernel-mode graphics driver as the module associated with the GPU engine timeout.
+The analysis established that Windows detected an unresponsive graphics engine and initiated a recovery operation.
 
-This finding identifies the affected graphics subsystem but does not establish the underlying root cause or confirm physical GPU failure.
+The AMD kernel-mode graphics driver was identified as the affected module.
 
-Additional driver module information was retrieved using:
+This does not independently establish whether the underlying cause is software-related or hardware-related.
+
+### Driver Module Inspection
+
+Additional module information was requested using:
 
 ```text
 lmvm amdkmdag
 ```
 
+[View driver module information](screenshots/07-windbg-driver-module.png)
+
+The limited contents of the mini kernel dump prevented direct identification of the complete driver version.
+
 ## 5. Graphics Driver Investigation
 
-Installed graphics drivers were retrieved using PowerShell:
+Installed graphics driver information was retrieved using PowerShell:
 
 ```powershell
 Get-CimInstance Win32_VideoController |
     Select-Object Name, DriverVersion, DriverDate
 ```
 
-| Graphics Adapter | Driver Version |
-|---|---|
-| AMD Radeon RX 7800 XT | 32.0.31041.1004 |
-| AMD Radeon Integrated Graphics | 32.0.21030.2001 |
+| Graphics Adapter | Driver Version | Driver Date |
+|---|---|---|
+| AMD Radeon RX 7800 XT | 32.0.31041.1004 | 17 August 2026 |
+| AMD Radeon Integrated Graphics | 32.0.21030.2001 | 25 September 2025 |
 
-Both graphics adapters were detected.
+Both graphics adapters were detected by Windows.
 
-The RX 7800 XT was configured as the primary high-performance GPU.
+The RX 7800 XT was identified as the primary high-performance GPU.
 
-## 6. Hardware Monitoring
+Different driver versions were recorded as a potential investigation variable, not as a confirmed fault.
 
-AMD Adrenalin was used to inspect hardware temperatures, utilization, power consumption and tuning settings.
+## 6. GPU Tuning and Hardware Monitoring
+
+AMD Adrenalin was inspected to identify custom tuning configurations.
+
+![AMD Adrenalin Tuning](screenshots/08-adrenalin-tuning.png)
+
+*Figure 3 — Default CPU and GPU tuning configuration.*
+
+No custom GPU overclocking, undervolting or VRAM overclocking was enabled in AMD Adrenalin.
+
+### Hardware Metrics
 
 | Parameter | Observed Value |
 |---|---|
@@ -135,19 +193,25 @@ AMD Adrenalin was used to inspect hardware temperatures, utilization, power cons
 | Integrated GPU Temperature | 35°C |
 | CPU Temperature | 38.5°C |
 | Dedicated GPU Power | 33 W |
-| GPU Utilization | 5% |
-| GPU Tuning | Default |
-| CPU Tuning | Default |
+| Dedicated GPU Utilization | 5% |
+| Integrated GPU Utilization | 0% |
+| CPU Utilization | 7% |
 
-No overheating was observed during idle monitoring.
+![Hardware Metrics](screenshots/09-hardware-metrics.png)
 
-No custom GPU overclocking, undervolting or VRAM overclocking was enabled in AMD Adrenalin.
+*Figure 4 — CPU and GPU operating conditions during idle monitoring.*
 
-Idle measurements do not establish hardware stability under load.
+No overheating was observed during the inspection.
+
+Idle measurements cannot establish thermal or electrical stability under load.
 
 ## 7. Memory and Paging File Investigation
 
-Windows Task Manager was used to examine physical memory allocation, committed memory and operating memory frequency.
+Windows Task Manager was used to inspect memory capacity, operating frequency and committed memory.
+
+![Initial Memory Configuration](screenshots/10-memory-before-expo.png)
+
+*Figure 5 — Initial memory configuration operating at 6000 MT/s.*
 
 The Windows paging file was inspected using:
 
@@ -158,6 +222,8 @@ Get-CimInstance Win32_PageFileUsage |
     Format-List
 ```
 
+### Paging File Results
+
 | Parameter | Result |
 |---|---|
 | Paging File Location | C:\pagefile.sys |
@@ -167,27 +233,31 @@ Get-CimInstance Win32_PageFileUsage |
 
 No excessive paging was observed.
 
-Memory usage at the exact time of the incident could not be established from these measurements.
+Memory utilization at the exact time of the incident could not be established from the collected measurements.
 
-## 8. BIOS Configuration and Controlled Testing
+The existing paging file configuration was retained.
 
-The UEFI BIOS was inspected to examine memory profiles, operating frequencies and voltage readings.
+## 8. UEFI BIOS Investigation
+
+The MSI UEFI BIOS was inspected to examine memory profiles, operating frequencies and voltage readings.
+
+### Memory Configuration
 
 AMD EXPO was disabled as an isolated troubleshooting action.
 
-| Parameter | Before | After |
-|---|---|---|
-| EXPO | Enabled | Disabled |
-| Memory Speed | 6000 MT/s | 4800 MT/s |
-| Memory Capacity | 32 GB | 32 GB |
+![BIOS Memory Configuration](screenshots/11-bios-memory-settings.png)
 
-The updated memory frequency was verified through Windows Task Manager.
+*Figure 6 — EXPO disabled and adjusted DRAM speed set to 4800 MT/s before saving the configuration.*
 
-The purpose of this configuration change is to investigate whether memory overclocking contributes to system instability.
+### Voltage Inspection
 
-## 9. Power Supply Voltage Inspection
+Memory and CPU voltage readings were also inspected.
 
-Motherboard BIOS sensor readings were examined.
+[View BIOS memory voltage readings](screenshots/12-bios-memory-voltages.png)
+
+No manual voltage adjustments were performed.
+
+### Power Supply Voltage Readings
 
 | Voltage Rail | Observed Value |
 |---|---|
@@ -195,36 +265,82 @@ Motherboard BIOS sensor readings were examined.
 | 5 V | 5.080 V |
 | 12 V | 12.216 V |
 
+![BIOS Power Supply Readings](screenshots/13-bios-psu-voltages.png)
+
+*Figure 7 — Motherboard-reported power supply voltage readings.*
+
 All observed readings were within standard ATX voltage tolerances.
 
-These readings alone cannot establish power supply stability under load.
+Motherboard sensor readings alone cannot establish power supply stability under load.
 
-## 10. SSD Write Activity Investigation
+## 9. Controlled Memory Configuration Test
+
+After saving the BIOS configuration and restarting Windows, the updated memory speed was verified through Task Manager.
+
+| Parameter | Before | After |
+|---|---|---|
+| EXPO | Enabled | Disabled |
+| Memory Speed | 6000 MT/s | 4800 MT/s |
+| Memory Capacity | 32 GB | 32 GB |
+
+![Updated Memory Configuration](screenshots/14-memory-after-expo.png)
+
+*Figure 8 — Memory operating at 4800 MT/s after disabling EXPO.*
+
+The purpose of this test is to investigate whether memory overclocking contributes to the observed graphics instability.
+
+All other relevant graphics settings were retained to isolate this variable.
+
+## 10. Hardware-Accelerated GPU Scheduling
+
+Windows advanced graphics settings were inspected.
+
+Hardware-Accelerated GPU Scheduling (HAGS) was found to be enabled.
+
+![Windows HAGS Configuration](screenshots/15-windows-hags-settings.png)
+
+*Figure 9 — Hardware-Accelerated GPU Scheduling enabled in Windows.*
+
+GPU scheduling and power-state transitions remain potential investigation targets due to the previous history of graphics-related sleep and wake issues.
+
+HAGS has not been disabled because the current investigation follows a single-variable testing methodology.
+
+Disabling HAGS will be considered if the issue recurs during memory configuration testing.
+
+## 11. SSD Write Activity Investigation
 
 Windows Resource Monitor was used to investigate potential excessive disk writes associated with AMD graphics software.
 
-The following processes were examined:
+The following AMD-related processes were considered:
 
 - atieclxx.exe
 - atiesrxx.exe
 - RadeonSoftware.exe
 - AMDRSServ.exe
 
-No significant AMD-related disk activity was visible during the inspected monitoring intervals.
+![Resource Monitor](screenshots/16-resource-monitor.png)
 
-Most observed disk activity was associated with Windows services, browser session data and security software.
+*Figure 10 — Initial process-level disk activity inspection.*
 
-The existing graphics driver was retained to avoid introducing additional variables during the investigation.
+Detailed file-level disk activity was subsequently examined.
 
-## 11. Hardware-Accelerated GPU Scheduling
+![Detailed Disk Activity](screenshots/17-resource-monitor-details.png)
 
-Windows graphics settings were inspected.
+*Figure 11 — File-level disk write activity inspection.*
 
-Hardware-Accelerated GPU Scheduling (HAGS) was found to be enabled.
+Most observed disk activity was associated with:
 
-This remains a potential troubleshooting target due to the previous history of graphics-related sleep and wake issues.
+- Windows notification databases
+- Browser session data
+- Security software
+- Windows filesystem activity
+- Background Windows services
 
-HAGS has not been disabled at this stage because the investigation follows a single-variable testing methodology.
+No significant AMD-related disk activity was visible during the inspected intervals.
+
+These observations do not rule out intermittent or indirect disk writes.
+
+The existing AMD graphics driver was retained to avoid introducing additional variables.
 
 ## 12. Potential Root Causes
 
@@ -242,7 +358,7 @@ HAGS has not been disabled at this stage because the investigation follows a sin
 
 ## 13. Troubleshooting Methodology
 
-The investigation follows a structured troubleshooting process:
+The investigation follows a structured technical troubleshooting process:
 
 1. Identify and document the incident.
 2. Collect diagnostic evidence.
@@ -253,8 +369,27 @@ The investigation follows a structured troubleshooting process:
 7. Change one configuration variable at a time.
 8. Monitor system stability.
 9. Document results before proceeding.
+10. Verify the eventual resolution.
 
-## 14. Current Testing Status
+This approach minimizes unnecessary system changes and reduces the risk of introducing additional problems.
+
+## 14. Investigation Timeline
+
+| Date | Activity | Result |
+|---|---|---|
+| 28 November 2026 | GPU driver timeout | Windows recovered |
+| 28 November 2026 | Reliability Monitor inspection | LiveKernelEvent 141 identified |
+| 28 November 2026 | WinDbg installation | Completed |
+| 28–29 November 2026 | Kernel crash dump analysis | amdkmdag.sys identified |
+| 29 November 2026 | Graphics driver inspection | Driver versions recorded |
+| 29 November 2026 | Hardware and memory monitoring | Baseline established |
+| 29 November 2026 | BIOS configuration inspection | EXPO disabled |
+| 29 November 2026 | Windows memory verification | 4800 MT/s confirmed |
+| 29 November 2026 | HAGS inspection | Enabled; unchanged |
+| 29 November 2026 | SSD write activity investigation | No suspicious AMD activity observed |
+| Ongoing | Controlled stability testing | In progress |
+
+## 15. Current Testing Status
 
 - [x] Identify LiveKernelEvent 141
 - [x] Investigate Windows Event Viewer
@@ -266,46 +401,52 @@ The investigation follows a structured troubleshooting process:
 - [x] Inspect GPU tuning configuration
 - [x] Examine memory and paging file usage
 - [x] Inspect BIOS voltage readings
-- [x] Investigate SSD write activity
 - [x] Disable EXPO and verify memory speed
+- [x] Inspect Windows GPU scheduling settings
+- [x] Investigate SSD write activity
+- [x] Document supporting evidence
 - [ ] Monitor stability with EXPO disabled
 - [ ] Test HAGS if the issue recurs
 - [ ] Investigate GPU power management if necessary
 - [ ] Establish root cause
 - [ ] Verify final resolution
 
-## 15. Technical Skills Demonstrated
+## 16. Technical Skills Demonstrated
 
 - Windows system diagnostics
 - Kernel crash dump analysis
 - Microsoft WinDbg
-- PowerShell administration
+- Windows PowerShell
+- Windows Package Manager
 - Graphics driver troubleshooting
 - Hardware monitoring
 - UEFI BIOS configuration
 - Memory configuration and diagnostics
 - Storage activity investigation
-- Incident documentation
+- Technical incident documentation
 - Root cause investigation
 - Controlled troubleshooting methodology
 
-## 16. Supporting Evidence
+## 17. Supporting Evidence and Privacy
 
-Sanitized screenshots and diagnostic outputs will be added to the repository as supporting evidence.
+All 17 diagnostic screenshots are available in the [screenshots directory](screenshots/).
 
-Raw kernel crash dumps will not be published due to potential sensitive system information.
+Screenshots have been reviewed and sanitized to reduce the exposure of private system information.
+
+Raw kernel crash dumps are excluded from the public repository because they may contain sensitive information.
 
 ## Conclusion
 
-The investigation successfully identified an AMD graphics engine timeout associated with amdkmdag.sys.
+The investigation identified an AMD graphics engine timeout associated with the amdkmdag.sys kernel-mode graphics driver.
 
-The underlying cause has not yet been confirmed.
+The underlying root cause has not yet been confirmed.
 
-Controlled stability testing is ongoing, with EXPO disabled and all other relevant graphics settings retained.
+Controlled stability testing is currently ongoing with EXPO disabled, while the original AMD graphics driver and Windows GPU scheduling configuration remain unchanged.
 
-This document will be updated as additional diagnostic findings become available.
+Future troubleshooting actions and findings will be documented as the investigation progresses.
 
 ## References
 
-- [Microsoft – VIDEO_ENGINE_TIMEOUT_DETECTED](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/bug-check-0x141---video-engine-timeout-detected)
-- [Microsoft – WinDbg](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/)
+- [Microsoft — VIDEO_ENGINE_TIMEOUT_DETECTED](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/bug-check-0x141---video-engine-timeout-detected)
+- [Microsoft — WinDbg](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/)
+- [Microsoft — Windows Debugger Commands](https://learn.microsoft.com/en-us/windows-hardware/drivers/debuggercmds/)
